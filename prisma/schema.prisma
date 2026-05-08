@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Legacy models (kept for backwards compatibility with old DB tables) ───────
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model activities {
+  id             Int             @id @default(autoincrement())
+  process_id     Int?
+  question       String
+  type           String?         @db.VarChar(50)
+  correct_answer String
+  processes      processes?      @relation(fields: [process_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_attempts  user_attempts[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model companies {
+  id         Int         @id @default(autoincrement())
+  name       String      @db.VarChar(255)
+  domain     String?     @db.VarChar(255)
+  created_at DateTime?   @default(now()) @db.Timestamp(6)
+  processes  processes[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model process_steps {
+  id         Int       @id @default(autoincrement())
+  process_id Int
+  step_order Int
+  content    String
+  processes  processes @relation(fields: [process_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model processes {
+  id            Int             @id @default(autoincrement())
+  name          String          @db.VarChar(255)
+  description   String?
+  company_id    Int?
+  created_at    DateTime?       @default(now()) @db.Timestamp(6)
+  activities    activities[]
+  process_steps process_steps[]
+  companies     companies?      @relation(fields: [company_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  resources     resources[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model resources {
+  id         Int        @id @default(autoincrement())
+  process_id Int?
+  url        String
+  type       String?    @db.VarChar(50)
+  processes  processes? @relation(fields: [process_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// Legacy tabla de roles (sin relación activa con User tras la migración de auth).
+model roles {
+  id   Int    @id @default(autoincrement())
+  name String @unique @db.VarChar(50)
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model user_attempts {
+  id          Int         @id @default(autoincrement())
+  user_id     Int?
+  activity_id Int?
+  answer      String?
+  is_correct  Boolean?
+  created_at  DateTime?   @default(now()) @db.Timestamp(6)
+  activities  activities? @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user        User?       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+// ─── Core models ──────────────────────────────────────────────────────────────
+
+model User {
+  id           Int           @id @default(autoincrement())
+  email        String        @unique @db.VarChar(255)
+  passwordHash String?       @map("password") @db.VarChar(255)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  avatarUrl    String?       @map("avatar_url") @db.VarChar(2000)
+  profileBio   String?       @map("profile_bio") @db.VarChar(1000)
+  name         String?       @db.VarChar(255)
+  platformRole PlatformRole  @default(EMPLOYEE) @map("platform_role")
+  trainingRole TrainingRole? @map("training_role")
+  isActive     Boolean       @default(true) @map("is_active")
+
+  accessRequests          AccessRequest[]
+  adminDocuments          AdminDocument[]
+  userActivityAttempts    UserActivityAttempt[]
+  user_attempts           user_attempts[]
+  userProgress            UserProgress[]
+  trainingAssignments     UserTrainingAssignment[] @relation("TrainingAssignmentUser")
+  trainingAssignmentsMade UserTrainingAssignment[] @relation("TrainingAssignmentAssignedBy")
+  userWeaknesses          UserWeakness[]
+  workspaceMembers        WorkspaceMember[]
+  createdWorkspaces       Workspace[]              @relation("WorkspaceCreatedBy")
+
+  @@map("users")
+}
+
+model Workspace {
+  id          Int               @id @default(autoincrement())
+  name        String            @db.VarChar(255)
+  slug        String?           @unique @db.VarChar(255)
+  inviteCode  String?           @unique @map("invite_code") @db.VarChar(32)
+  createdById Int               @map("created_by_id")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt   DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  members     WorkspaceMember[]
+  createdBy   User              @relation("WorkspaceCreatedBy", fields: [createdById], references: [id], onUpdate: NoAction)
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          Int           @id @default(autoincrement())
+  userId      Int           @map("user_id")
+  workspaceId Int           @map("workspace_id")
+  role        WorkspaceRole
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(6)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, workspaceId])
+  @@map("workspace_members")
+}
+
+model AccessRequest {
+  id                Int                 @id @default(autoincrement())
+  name              String              @db.VarChar(255)
+  email             String              @db.VarChar(255)
+  message           String?
+  status            AccessRequestStatus @default(PENDING)
+  platformRole      PlatformRole?       @map("platform_role")
+  trainingRole      TrainingRole?       @map("training_role")
+  learningProcessId Int?                @map("learning_process_id")
+  reviewedById      Int?                @map("reviewed_by_id")
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamp(6)
+  rejectionNote     String?             @map("rejection_note")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime            @default(now()) @map("updated_at") @db.Timestamp(6)
+  learningProcess   LearningProcess?    @relation(fields: [learningProcessId], references: [id], onUpdate: NoAction)
+  reviewedBy        User?               @relation(fields: [reviewedById], references: [id], onUpdate: NoAction)
+
+  @@map("access_requests")
+}
+
+model AdminDocument {
+  id           Int      @id @default(autoincrement())
+  originalName String   @map("original_name")
+  mimeType     String   @default("") @map("mime_type")
+  sizeBytes    Int      @default(0) @map("size_bytes")
+  status       String   @default("PENDING")
+  uploadedById Int      @map("uploaded_by_id")
+  uploadedAt   DateTime @default(now()) @map("uploaded_at")
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+
+  @@map("admin_documents")
+}
+
+model LearningProcess {
+  id               Int                      @id @default(autoincrement())
+  slug             String                   @unique @db.VarChar(255)
+  title            String                   @db.VarChar(255)
+  description      String?
+  trainingRole     TrainingRole             @map("training_role")
+  estimatedMinutes Int                      @default(0) @map("estimated_minutes")
+  isPublished      Boolean                  @default(false) @map("is_published")
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime                 @default(now()) @map("updated_at") @db.Timestamp(6)
+  accessRequests   AccessRequest[]
+  activities       LearningActivity[]
+  steps            LearningStep[]
+  userProgress     UserProgress[]
+  assignments      UserTrainingAssignment[]
+  weaknesses       UserWeakness[]
+
+  @@map("learning_processes")
+}
+
+model LearningStep {
+  id               Int               @id @default(autoincrement())
+  processId        Int               @map("process_id")
+  order            Int
+  title            String            @db.VarChar(255)
+  objective        String?
+  explanation      String?
+  action           String?
+  validation       String?
+  commonError      String?           @map("common_error")
+  rule             String?
+  example          String?
+  expectedResult   String?           @map("expected_result")
+  estimatedMinutes Int               @default(5) @map("estimated_minutes")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime          @default(now()) @map("updated_at") @db.Timestamp(6)
+  activities       LearningActivity[]
+  process          LearningProcess   @relation(fields: [processId], references: [id], onDelete: Cascade)
+  userProgress     UserProgress[]
+  weaknesses       UserWeakness[]
+
+  @@unique([processId, order])
+  @@map("learning_steps")
+}
+
+model LearningActivity {
+  id            Int                   @id @default(autoincrement())
+  processId     Int                   @map("process_id")
+  stepId        Int?                  @map("step_id")
+  type          ActivityType
+  question      String
+  options       Json?
+  correctAnswer String                @map("correct_answer")
+  explanation   String?
+  difficulty    Int                   @default(1)
+  points        Int                   @default(10)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamp(6)
+  process       LearningProcess       @relation(fields: [processId], references: [id], onDelete: Cascade)
+  step          LearningStep?         @relation(fields: [stepId], references: [id])
+  attempts      UserActivityAttempt[]
+
+  @@map("learning_activities")
+}
+
+model UserActivityAttempt {
+  id               Int             @id @default(autoincrement())
+  userId           Int             @map("user_id")
+  activityId       Int             @map("activity_id")
+  answer           String?
+  isCorrect        Boolean?        @map("is_correct")
+  score            Float?
+  timeSpentSeconds Int             @default(0) @map("time_spent_seconds")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamp(6)
+  activity         LearningActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_activity_attempts")
+}
+
+model UserProgress {
+  id               Int             @id @default(autoincrement())
+  userId           Int             @map("user_id")
+  processId        Int             @map("process_id")
+  stepId           Int             @map("step_id")
+  completed        Boolean         @default(false)
+  score            Float?
+  attempts         Int             @default(0)
+  timeSpentSeconds Int             @default(0) @map("time_spent_seconds")
+  lastViewedAt     DateTime?       @map("last_viewed_at") @db.Timestamp(6)
+  completedAt      DateTime?       @map("completed_at") @db.Timestamp(6)
+  process          LearningProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
+  step             LearningStep    @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, processId, stepId])
+  @@map("user_progress")
+}
+
+model UserTrainingAssignment {
+  id           Int              @id @default(autoincrement())
+  userId       Int              @map("user_id")
+  processId    Int              @map("process_id")
+  assignedById Int              @map("assigned_by_id")
+  status       AssignmentStatus @default(NOT_STARTED)
+  progress     Float            @default(0)
+  assignedAt   DateTime         @default(now()) @map("assigned_at") @db.Timestamp(6)
+  startedAt    DateTime?        @map("started_at") @db.Timestamp(6)
+  completedAt  DateTime?        @map("completed_at") @db.Timestamp(6)
+  assignedBy   User             @relation("TrainingAssignmentAssignedBy", fields: [assignedById], references: [id])
+  process      LearningProcess  @relation(fields: [processId], references: [id], onDelete: Cascade)
+  user         User             @relation("TrainingAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, processId])
+  @@map("user_training_assignments")
+}
+
+model UserWeakness {
+  id          Int              @id @default(autoincrement())
+  userId      Int              @map("user_id")
+  processId   Int              @map("process_id")
+  stepId      Int?             @map("step_id")
+  tag         String           @db.VarChar(100)
+  description String?
+  severity    WeaknessSeverity @default(LOW)
+  detectedAt  DateTime         @default(now()) @map("detected_at") @db.Timestamp(6)
+  process     LearningProcess  @relation(fields: [processId], references: [id], onDelete: Cascade)
+  step        LearningStep?    @relation(fields: [stepId], references: [id])
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_weaknesses")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ActivityType {
+  QUIZ
+  TRUE_FALSE
+  MULTIPLE_CHOICE
+  SCENARIO
+}
+
+enum AssignmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum PlatformRole {
+  ADMIN
+  SUPERVISOR
+  EMPLOYEE
+}
+
+enum TrainingRole {
+  SUPERVISOR_PEDIDOS
+  AUXILIAR_INVENTARIO
+  COORDINADOR_RUTAS
+  COMPRADOR_PROVEEDORES
+  ANALISTA_KPIS
+}
+
+enum WeaknessSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
